@@ -1,4 +1,4 @@
-# Scooter Rental System API Documentation - V1.0
+# Scooter Rental System API Documentation - sprint-1.0
 
 ## 1. User APIs
 
