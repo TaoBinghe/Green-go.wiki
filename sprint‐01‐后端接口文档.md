@@ -725,3 +725,151 @@ id=1
 ```
 
 或 "Forbidden: admin only"（非管理员调用时）。
+
+
+
+### 4.5 查询电单车列表
+
+#### 4.5.1 基本信息
+
+> 请求路径：/admin/scooter/list
+>
+> 请求方式：GET
+>
+> 接口描述：该接口用于查询所有电单车列表（仅管理员，需携带管理员 JWT）
+
+#### 4.5.2 请求参数
+
+无
+
+#### 4.5.3 响应数据
+
+响应数据类型：application/json
+
+响应参数说明：
+
+| 名称            | 类型   | 是否必须 | 默认值 | 备注                  | 其他信息 |
+| --------------- | ------ | -------- | ------ | --------------------- | -------- |
+| code            | number | 必须     |        | 响应码, 0-成功, 1-失败 |          |
+| message         | string | 非必须   |        | 提示信息              |          |
+| data            | array  | 非必须   |        | 电单车列表            |          |
+| \|-id           | number | 非必须   |        | 电单车主键ID          |          |
+| \|-scooterCode  | string | 非必须   |        | 电单车编号            |          |
+| \|-status       | string | 非必须   |        | 状态：AVAILABLE/UNAVAILABLE |          |
+| \|-location     | string | 非必须   |        | 位置描述              |          |
+| \|-createdAt    | string | 非必须   |        | 创建时间              |          |
+| \|-updatedAt    | string | 非必须   |        | 更新时间              |          |
+
+响应数据样例（成功）：
+
+```json
+{
+    "code": 0,
+    "message": "Success",
+    "data": [
+        {
+            "id": 1,
+            "scooterCode": "SC001",
+            "status": "AVAILABLE",
+            "location": "Campus North Gate",
+            "createdAt": "2025-02-27T09:00:00",
+            "updatedAt": "2025-02-27T09:00:00"
+        },
+        {
+            "id": 2,
+            "scooterCode": "SC002",
+            "status": "UNAVAILABLE",
+            "location": "Library Plaza",
+            "createdAt": "2025-02-27T09:00:00",
+            "updatedAt": "2025-02-27T10:30:00"
+        }
+    ]
+}
+```
+
+响应数据样例（失败，非管理员）：
+
+```json
+{
+    "code": 1,
+    "message": "Forbidden: admin only",
+    "data": null
+}
+```
+
+
+
+### 4.6 查询用户列表
+
+#### 4.6.1 基本信息
+
+> 请求路径：/admin/user/list
+>
+> 请求方式：GET
+>
+> 接口描述：该接口用于查询所有已注册用户列表（仅管理员，需携带管理员 JWT）。返回的用户数据中密码字段已清除。
+
+#### 4.6.2 请求参数
+
+无
+
+#### 4.6.3 响应数据
+
+响应数据类型：application/json
+
+响应参数说明：
+
+| 名称            | 类型   | 是否必须 | 默认值 | 备注                  | 其他信息 |
+| --------------- | ------ | -------- | ------ | --------------------- | -------- |
+| code            | number | 必须     |        | 响应码, 0-成功, 1-失败 |          |
+| message         | string | 非必须   |        | 提示信息              |          |
+| data            | array  | 非必须   |        | 用户列表              |          |
+| \|-id           | number | 非必须   |        | 用户主键ID            |          |
+| \|-username     | string | 非必须   |        | 用户名                |          |
+| \|-password     | string | 非必须   |        | 密码（已清除，值为null）|          |
+| \|-email        | string | 非必须   |        | 邮箱                  |          |
+| \|-role         | string | 非必须   |        | 角色：CUSTOMER/MANAGER |          |
+| \|-status       | number | 非必须   |        | 状态：0-禁用, 1-启用   |          |
+| \|-createdAt    | string | 非必须   |        | 创建时间              |          |
+| \|-updatedAt    | string | 非必须   |        | 更新时间              |          |
+
+响应数据样例（成功）：
+
+```json
+{
+    "code": 0,
+    "message": "Success",
+    "data": [
+        {
+            "id": 1,
+            "username": "admin",
+            "password": null,
+            "email": null,
+            "role": "MANAGER",
+            "status": 1,
+            "createdAt": "2025-02-27T08:00:00",
+            "updatedAt": "2025-02-27T08:00:00"
+        },
+        {
+            "id": 2,
+            "username": "zhangsan",
+            "password": null,
+            "email": "zhangsan@example.com",
+            "role": "CUSTOMER",
+            "status": 1,
+            "createdAt": "2025-02-27T09:15:00",
+            "updatedAt": "2025-02-27T09:15:00"
+        }
+    ]
+}
+```
+
+响应数据样例（失败，非管理员）：
+
+```json
+{
+    "code": 1,
+    "message": "Forbidden: admin only",
+    "data": null
+}
+```
