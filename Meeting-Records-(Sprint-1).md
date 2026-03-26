@@ -1,7 +1,3 @@
-# **Meeting Records (Sprint 1)**
-
----
-
 ## **Meeting 1 – Sprint Planning**
 
 **Date:** Week 1
