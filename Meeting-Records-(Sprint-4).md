@@ -1,6 +1,6 @@
 ## **Meeting 1 – Sprint Planning**
 
-**Date:** Week 1
+**Date:** Week 15
 **Type:** Sprint Planning Meeting
 
 ### **Attendance**
@@ -14,7 +14,7 @@
 ### **Agenda**
 
 * Review project requirements and backlog
-* Select items for Sprint 1
+* Select items for Sprint 4
 * Assign tasks to team members
 
 ### **Discussion**
