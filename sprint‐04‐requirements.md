@@ -2,7 +2,7 @@
 
 ## 1. Sprint Goal
 
-The backend goal of Sprint 4 is to complete the rental business flow around payment, wallet, discounts, customer service feedback, staff-created guest bookings, daily revenue statistics, and production-oriented health and migration support.
+The backend goal of Sprint 4 is to complete the rental business flow around payment, wallet, discounts, customer service feedback, AI customer-service assistance, staff-created guest bookings, daily revenue statistics, and production-oriented health and migration support.
 
 This document defines the backend scope of Sprint 4 only.
 
@@ -322,16 +322,62 @@ The backend shall support feedback statuses:
 - The admin side shall support updating feedback priority, status, and resolution note.
 - Resolution note length shall not exceed 500 characters.
 
-## 10. Daily Revenue Statistics
+## 10. AI Customer Service Agent
 
-### 10.1 Statistical Scope
+### 10.1 Module Positioning
+
+- The system shall provide an AI customer-service module integrated into the user-facing feedback page.
+- The module shall be based on a large language model and exposed as the `FaultReport Agent`.
+- The agent shall guide users through service workflows by natural-language conversation.
+- The agent shall support both fault-reporting and store-booking assistance within the same customer-service entry point.
+
+### 10.2 Intelligent Fault Report
+
+- A logged-in user shall be able to describe scooter faults or service issues in natural language.
+- The agent shall ask follow-up questions when required information is missing.
+- The agent shall guide the user to produce a structured fault report.
+- The structured report shall include at least:
+  - related booking ID when available
+  - feedback category
+  - issue description
+  - detected priority
+- The agent shall reuse the existing feedback issue model where possible.
+- Safety-related or scooter-fault content shall still follow the high-priority detection rules defined in the feedback module.
+
+### 10.3 Intelligent Booking Assistant
+
+- A logged-in user shall be able to request store pickup booking help through natural-language conversation.
+- The agent shall guide the user to provide required booking information:
+  - store
+  - appointment start time
+  - hire period
+- The agent shall help users understand available store pickup options and required constraints.
+- Before creating a booking, the backend shall validate store availability, appointment time, hire period, and inventory using the same rules as normal store pickup booking.
+- The agent shall not bypass existing booking ownership, unfinished-booking, or inventory validation rules.
+
+### 10.4 Conversation and Confirmation Rules
+
+- The agent shall not submit a fault report or create a booking until the user has confirmed the final structured information.
+- If the LLM output is ambiguous, incomplete, or invalid, the backend shall ask the user to clarify instead of performing a business operation.
+- The backend shall return clear success or failure messages after agent-triggered actions.
+- Agent-triggered actions shall be traceable to the current authenticated user.
+
+### 10.5 LLM Safety and Fallback
+
+- The system shall treat LLM output as advisory and validate all business data through backend rules.
+- The agent shall not expose sensitive user data, payment credentials, JWT tokens, or bank card information.
+- If the LLM service is unavailable, the feedback page shall still allow users to use the normal manual feedback and booking flows.
+
+## 11. Daily Revenue Statistics
+
+### 11.1 Statistical Scope
 
 - The admin side shall support daily revenue statistics.
 - Statistics shall cover the last 7 calendar days.
 - Only successful payments shall be counted.
 - Statistics shall be grouped by payment date, not by hire period.
 
-### 10.2 Statistical Dimensions
+### 11.2 Statistical Dimensions
 
 The daily revenue summary shall include:
 
@@ -347,20 +393,20 @@ Each daily bucket shall include:
 - order count
 - total revenue
 
-### 10.3 Empty-Data Handling
+### 11.3 Empty-Data Handling
 
 - The response shall include buckets for all 7 calendar days.
 - Days without revenue shall be returned with zero values.
 - If there is no revenue, the most popular revenue date may be `null`.
 
-## 11. Database Migrations
+## 12. Database Migrations
 
-### 11.1 Full Schema
+### 12.1 Full Schema
 
 - The backend shall provide a latest full schema script for new database setup.
 - The full schema shall include current tables, indexes, foreign keys, and seed data.
 
-### 11.2 Incremental Migration Order
+### 12.2 Incremental Migration Order
 
 - The backend shall provide incremental migration scripts for existing databases.
 - Sprint 4 migrations shall include support for:
@@ -370,14 +416,14 @@ Each daily bucket shall include:
   - concurrency hardening for booking and payment
   - bank card security upgrades
 
-### 11.3 Bank Card Security Migration
+### 12.3 Bank Card Security Migration
 
 - The bank card security migration shall widen password hash fields for BCrypt.
 - The migration shall add card fingerprint support.
 - Legacy card data may be upgraded when the user next successfully verifies the card password.
 - After upgrade, the backend shall clear legacy full card number storage.
 
-## 12. Testing Requirements
+## 13. Testing Requirements
 
 Sprint 4 backend work shall include automated tests or baseline verification covering at least:
 
@@ -397,11 +443,15 @@ Sprint 4 backend work shall include automated tests or baseline verification cov
 - staff-created unregistered customer bookings
 - feedback submission and priority detection
 - admin feedback filtering and update
+- AI-guided fault report collection
+- AI-guided store booking assistance
+- agent confirmation before submitting business actions
+- fallback behavior when the LLM service is unavailable
 - daily revenue aggregation
 - health check endpoints
 - migration scripts for Sprint 4 schema changes
 
-## 13. Sprint 4 Backend Delivery Outcome
+## 14. Sprint 4 Backend Delivery Outcome
 
 The Sprint 4 backend delivery shall satisfy the following:
 
@@ -411,5 +461,6 @@ The Sprint 4 backend delivery shall satisfy the following:
 - the booking flow supports restored renewal and hire-period modification for store pickup rentals
 - staff can create reservations for unregistered customers
 - users can submit feedback and admins can triage issues
+- users can use an AI customer-service agent to complete guided fault reporting and store booking preparation
 - admins can view daily revenue statistics for the last 7 calendar days
 - health endpoints and migration scripts support deployment and upgrade workflows
