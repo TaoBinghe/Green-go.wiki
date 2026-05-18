@@ -5,6 +5,7 @@
 > 1. This document records Sprint 4 **additions, fixes, and migrations** for backend APIs.
 > 2. Together with `sprint‐01‐API-documentation.md`, `sprint-02-API-documentation.md`, `sprint‐03‐API-documentation.md`, and this document, you get full coverage of current `backend/` controller APIs.
 > 3. If this document conflicts with the Sprint 3 doc, **this document wins**. Main differences: `/booking/renew` and `/booking/modify-period` are **enabled again**; return endpoints move bookings to `AWAITING_PAYMENT`, and `/payment` must be called to complete payment.
+> 4. **AI customer service (FaultReport Agent)** is specified in **§10** of `wiki/requirement-docu/sprint4_requirements.md` and documented below in **§10** of this file (session + chat + confirm APIs).
 
 ## 1. General
 
@@ -87,6 +88,11 @@ Each endpoint is documented as:
 | New | `PUT /admin/feedback/issues/{id}` | Admin triage / resolve |
 | New | `GET /admin/revenue/daily` | Daily revenue, last 7 days |
 | New | `bank_card_security_migration.sql` | Bank card security migration script |
+| New | `POST /agent/sessions` | Start FaultReport Agent conversation session |
+| New | `POST /agent/sessions/{sessionId}/messages` | User message → LLM assistant reply + optional draft |
+| New | `POST /agent/sessions/{sessionId}/confirm-feedback` | User-confirmed fault → same rules as `POST /feedback/issues` |
+| New | `POST /agent/sessions/{sessionId}/confirm-booking` | User-confirmed booking → same rules as `POST /booking` |
+| New | `DELETE /agent/sessions/{sessionId}` | Abandon session (optional) |
 
 ## 2. Controller route index
 
@@ -128,6 +134,11 @@ Cross-check that all four sprint API docs together cover every route.
 | Payment | `POST` | `/payment` | Available; Sprint 4 body | Sprint 1 / Sprint 4 |
 | Feedback | `POST` | `/feedback/issues` | Available | Sprint 4 |
 | Feedback | `GET` | `/feedback/issues/my` | Available | Sprint 4 |
+| Agent | `POST` | `/agent/sessions` | Available | Sprint 4 (req §10) |
+| Agent | `POST` | `/agent/sessions/{sessionId}/messages` | Available | Sprint 4 (req §10) |
+| Agent | `POST` | `/agent/sessions/{sessionId}/confirm-feedback` | Available | Sprint 4 (req §10) |
+| Agent | `POST` | `/agent/sessions/{sessionId}/confirm-booking` | Available | Sprint 4 (req §10) |
+| Agent | `DELETE` | `/agent/sessions/{sessionId}` | Available | Sprint 4 (req §10) |
 | Admin | `POST` | `/admin/login` | Available | Sprint 1 / Sprint 3 |
 | Admin | `POST` | `/admin/logout` | Available | Sprint 3 |
 | Admin | `GET` | `/admin/user/list` | Available | Sprint 1 / Sprint 3 |
@@ -192,6 +203,16 @@ Cross-check that all four sprint API docs together cover every route.
 | `status` | `OPEN` | Open |
 | `status` | `IN_PROGRESS` | In progress |
 | `status` | `RESOLVED` | Resolved |
+
+### 3.4 FaultReport Agent (conversation)
+
+| Field / type | Values | Description |
+| ---------- | ------ | ------------- |
+| `entryIntent` (request) | `FAULT_REPORT`, `BOOKING_ASSIST`, omit | Optional first-turn hint; same entry point for both flows (req 10.1). |
+| `phase` (response) | `CHATTING`, `NEEDS_CLARIFICATION`, `READY_CONFIRM_FEEDBACK`, `READY_CONFIRM_BOOKING` | UI hint for whether to show a Confirm button. |
+| `draft.type` | `FAULT_REPORT`, `BOOKING` | Structured preview **before** any write (req 10.4). |
+| Fault draft fields | `bookingId?`, `category`, `content`, `priority?` | Maps to `FeedbackIssue` / `POST /feedback/issues`; `priority` may still be overridden by keyword rules (req 10.2, 9.4). |
+| Booking draft fields | `storeId`, `appointmentStart`, `hiredPeriod`; optional `storeName` (display) | Maps to `POST /booking` body (req 10.3). |
 
 ## 4. User registration update
 
@@ -738,9 +759,176 @@ Common errors:
 5. `Invalid feedback status`
 6. `Resolution note must be 500 characters or fewer`
 
-## 10. Daily revenue
+## 10. AI customer service (FaultReport Agent)
 
-### 10.1 Last 7 calendar days
+Aligned with **`wiki/requirement-docu/sprint4_requirements.md` §10**. The agent is integrated on the **user feedback page**, exposes a single conversational entry for:
+
+1. **Intelligent fault reporting** — natural language → structured fields → confirm → persists like **`POST /feedback/issues`** (§9).
+2. **Intelligent booking assistant** — natural language → store + time + hire period → confirm → persists like **`POST /booking`** (store pickup; Sprint 3 doc §4.2).
+
+**Principles (req 10.4–10.5):**
+
+- All `/agent/**` routes require **JWT**; they are **not** in the public list in §1.1.
+- **LLM output is advisory.** Booking and feedback writes run only after **explicit confirm** endpoints; ambiguous or invalid drafts must not auto-submit (clarify in chat instead).
+- Responses must **not** include JWTs, full card numbers, card passwords, or other payment secrets.
+- On LLM/provider failure, return a clear error (e.g. `AI service temporarily unavailable`) so the client can keep **manual** feedback and booking flows.
+
+### 10.1 `AgentSession`
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `sessionId` | string | Server-issued id (e.g. UUID). |
+| `userId` | number | Owner; always the authenticated user. |
+| `entryIntent` | string | `FAULT_REPORT` \| `BOOKING_ASSIST` \| omitted. |
+| `createdAt` | string | Session created. |
+| `updatedAt` | string | Last activity (optional). |
+
+Sessions may use a server-side TTL (e.g. 30 minutes idle); expired id → `Agent session not found or expired`.
+
+### 10.2 `AgentTurnResult`
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `assistantMessage` | string | Assistant text for the UI. |
+| `phase` | string | One of §3.4 `phase` values. |
+| `draft` | object \| null | Structured preview; see §3.4. |
+| `requiresConfirmation` | boolean | When `true`, UI should offer **Confirm** to call §10.6 or §10.7. |
+
+### 10.3 Start session
+
+> **Path:** `/agent/sessions`  
+> **Method:** `POST`  
+> **Auth:** Yes  
+> **Description:** Create a new FaultReport Agent conversation.
+
+Body: `application/json` (all fields optional)
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `entryIntent` | string | No | `FAULT_REPORT` or `BOOKING_ASSIST`; omit for generic greeting. |
+
+Success: `Result<AgentSession>`
+
+```json
+{
+    "code": 0,
+    "message": "Success",
+    "data": {
+        "sessionId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+        "entryIntent": "FAULT_REPORT",
+        "createdAt": "2026-05-17T10:00:00"
+    }
+}
+```
+
+### 10.4 Send message (chat turn)
+
+> **Path:** `/agent/sessions/{sessionId}/messages`  
+> **Method:** `POST`  
+> **Auth:** Yes  
+> **Description:** Send a user message; backend builds LLM context (session + safe domain facts), returns assistant reply and optional `draft`.
+
+Path:
+
+| Field | Type | Required |
+| ----- | ---- | -------- |
+| `sessionId` | string | Yes |
+
+Body:
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `content` | string | Yes | User text; max length implementation-defined (e.g. 2000). |
+
+Success: `Result<AgentTurnResult>`
+
+```json
+{
+    "code": 0,
+    "message": "Success",
+    "data": {
+        "assistantMessage": "Thanks. Which booking ID does this relate to, or say \"none\" if it is not tied to an order.",
+        "phase": "CHATTING",
+        "draft": null,
+        "requiresConfirmation": false
+    }
+}
+```
+
+Example when a fault draft is ready for confirmation:
+
+```json
+{
+    "code": 0,
+    "message": "Success",
+    "data": {
+        "assistantMessage": "Please confirm submitting: category SCOOTER_FAULT for booking 10 — \"Brake feels loose\".",
+        "phase": "READY_CONFIRM_FEEDBACK",
+        "draft": {
+            "type": "FAULT_REPORT",
+            "bookingId": 10,
+            "category": "SCOOTER_FAULT",
+            "content": "Brake feels loose",
+            "priority": "HIGH"
+        },
+        "requiresConfirmation": true
+    }
+}
+```
+
+Common errors:
+
+1. `Unauthorized`
+2. `Agent session not found or expired`
+3. `Message content is required`
+4. `AI service temporarily unavailable`
+
+### 10.5 Confirm fault report
+
+> **Path:** `/agent/sessions/{sessionId}/confirm-feedback`  
+> **Method:** `POST`  
+> **Auth:** Yes  
+> **Description:** After user confirmation, create a feedback issue using the **same validation** as `POST /feedback/issues` (ownership, category, content 5–500 chars, keyword-based priority).
+
+Body: `application/json` — optional field overrides. If omitted, server uses the last eligible `draft` with `draft.type = FAULT_REPORT`.
+
+| Field | Type | Required |
+| ----- | ---- | -------- |
+| `bookingId` | number | No |
+| `category` | string | No |
+| `content` | string | No |
+
+Success: `Result<FeedbackIssue>`
+
+Common errors: same as §9.1, plus e.g. `No draft to submit`, `Confirm not allowed in current phase`, `Agent session not found or expired`.
+
+### 10.6 Confirm store booking
+
+> **Path:** `/agent/sessions/{sessionId}/confirm-booking`  
+> **Method:** `POST`  
+> **Auth:** Yes  
+> **Description:** After user confirmation, create a store pickup booking with the **same rules** as `POST /booking` (unfinished booking, store status, time window, inventory, etc.).
+
+Body: optional overrides — `storeId`, `appointmentStart`, `hiredPeriod` (`application/json`).
+
+Success: `Result<Booking>`
+
+Common errors: same as store `POST /booking` in Sprint 3 doc, plus session/draft errors as in §10.5.
+
+### 10.7 Abandon session
+
+> **Path:** `/agent/sessions/{sessionId}`  
+> **Method:** `DELETE`  
+> **Auth:** Yes  
+> **Description:** Discard conversation state.
+
+Success: `Result<null>`
+
+**Implementation note:** The backend may reuse internal services for `POST /feedback/issues` and `POST /booking` inside confirm handlers so validation stays single-sourced (req 10.3–10.4).
+
+## 11. Daily revenue
+
+### 11.1 Last 7 calendar days
 
 > **Path:** `/admin/revenue/daily`
 >
@@ -799,9 +987,9 @@ Example:
 }
 ```
 
-## 11. Health checks
+## 12. Health checks
 
-### 11.1 Root
+### 12.1 Root
 
 > **Path:** `/`
 >
@@ -817,7 +1005,7 @@ Response:
 }
 ```
 
-### 11.2 Healthz
+### 12.2 Healthz
 
 > **Path:** `/healthz`
 >
@@ -833,7 +1021,7 @@ Response:
 }
 ```
 
-## 12. Legacy routes still disabled
+## 13. Legacy routes still disabled
 
 These remain in `BookingController` but the service layer returns the legacy-disabled error — **do not** use in new UIs:
 
@@ -856,9 +1044,9 @@ Typical response:
 
 **Note:** `/booking/renew` and `/booking/modify-period` are **no longer** in this disabled list — restored in Sprint 4.
 
-## 13. Database migrations
+## 14. Database migrations
 
-### 13.1 New database
+### 14.1 New database
 
 For a greenfield DB, run the latest full script:
 
@@ -875,14 +1063,14 @@ cmd /c "mysql -u root -p xjco2913 < src\main\resources\db\schema.sql"
 
 Adjust database name, user, host (`-h`), port (`-P`) as needed.
 
-### 13.2 Backup before upgrade
+### 14.2 Backup before upgrade
 
 ```powershell
 cd "C:\path\to\Green-go\backend"
 cmd /c "mysqldump -u root -p xjco2913 > xjco2913_backup_before_sprint4.sql"
 ```
 
-### 13.3 Migration order (existing DB)
+### 14.3 Migration order (existing DB)
 
 Incremental scripts are usually run **once**. Most `ALTER TABLE` statements are not fully idempotent — verify schema before re-running.
 
@@ -920,7 +1108,7 @@ cmd /c "mysql -u root -p xjco2913 < src\main\resources\db\bank_card_security_mig
 
 If your DB already reflects a later sprint, **don’t** rerun from step 1 blindly — inspect missing columns/tables and start at the right script.
 
-### 13.4 Post-migration checks
+### 14.4 Post-migration checks
 
 ```powershell
 mysql -u root -p xjco2913 -e "DESC user;"
@@ -936,7 +1124,7 @@ Expect:
 3. `payment`: `original_amount`, `discount_type`, `discount_rate`, `discount_amount`, `payment_method`.
 4. Table `feedback_issue` exists.
 
-### 13.5 Bank card security migration notes
+### 14.5 Bank card security migration notes
 
 `bank_card_security_migration.sql` upgrades **schema only**. Legacy rows are upgraded in two steps:
 
