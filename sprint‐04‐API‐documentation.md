@@ -5,7 +5,6 @@
 > 1. This document records Sprint 4 **additions, fixes, and migrations** for backend APIs.
 > 2. Together with `sprint‐01‐API-documentation.md`, `sprint-02-API-documentation.md`, `sprint‐03‐API-documentation.md`, and this document, you get full coverage of current `backend/` controller APIs.
 > 3. If this document conflicts with the Sprint 3 doc, **this document wins**. Main differences: `/booking/renew` and `/booking/modify-period` are **enabled again**; return endpoints move bookings to `AWAITING_PAYMENT`, and `/payment` must be called to complete payment.
-> 4. **AI customer service (FaultReport Agent)** is specified in **§10** of `wiki/requirement-docu/sprint4_requirements.md` and documented below in **§10** of this file (session + chat + confirm APIs).
 
 ## 1. General
 
